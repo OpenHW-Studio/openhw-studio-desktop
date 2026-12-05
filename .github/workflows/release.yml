@@ -10,8 +10,43 @@ permissions:
   contents: write
 
 jobs:
+  prepare_frontend:
+    name: Build Frontend Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/OpenHW-studio-frontend
+          path: OpenHW-studio-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/openhw-studio-emulator
+          path: openhw-studio-emulator
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install & Build Frontend
+        run: |
+          cd openhw-studio-emulator && npm ci
+          cd ../OpenHW-studio-frontend
+          npm install --legacy-peer-deps
+          VITE_API_BASE_URL="/api" \
+          VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
+          NODE_OPTIONS="--max-old-space-size=4096" npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: OpenHW-studio-frontend/dist
+
   build:
     name: Build (${{ matrix.name }})
+    needs: prepare_frontend
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -37,18 +72,6 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: OpenHW-Studio/OpenHW-studio-frontend
-          path: OpenHW-studio-frontend
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/checkout@v4
-        with:
-          repository: OpenHW-Studio/openhw-studio-emulator
-          path: openhw-studio-emulator
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/checkout@v4
-        with:
           repository: OpenHW-Studio/openhw-studio-backend
           path: openhw-studio-backend
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -58,6 +81,11 @@ jobs:
           repository: OpenHW-Studio/openhw-studio-examples
           path: openhw-studio-examples
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend-dist
 
       - uses: actions/setup-node@v4
         with:
@@ -71,18 +99,12 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm
 
-      - name: Install emulator & frontend deps
-        shell: bash
-        run: |
-          cd openhw-studio-emulator && npm ci
-          cd ../OpenHW-studio-frontend && npm install --legacy-peer-deps
-
       - name: Install desktop app deps & stage assets
         shell: bash
         run: |
           cd openhw-studio-desktop
           npm install
-          bash scripts/stage-assets.sh ${{ matrix.target_os }}
+          FRONTEND_DIST_DIR="../frontend-dist" bash scripts/stage-assets.sh ${{ matrix.target_os }}
 
       - name: Build installer
         shell: bash
@@ -111,4 +133,3 @@ jobs:
             openhw-studio-desktop/dist/*.deb
             openhw-studio-desktop/dist/*.AppImage
             openhw-studio-desktop/dist/*.dmg
-
