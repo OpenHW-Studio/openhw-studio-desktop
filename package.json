@@ -60,6 +60,7 @@
       "description": "Offline/online hardware simulator for Arduino, Pico/RP2040, ESP32, and STM32 with unified WiFi/BLE gateway."
     },
     "rpm": {
+      "compression": "gzip",
       "depends": [
         "python3"
       ]

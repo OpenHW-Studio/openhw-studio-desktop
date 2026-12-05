@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   prepare_frontend:
-    name: Build Frontend Bundle
+    name: Build Frontend & Examples Bundle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,11 +26,17 @@ jobs:
           path: openhw-studio-emulator
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/openhw-studio-examples
+          path: openhw-studio-examples
+          token: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Install & Build Frontend
+      - name: Install, Build Frontend & Archive Bundles
         run: |
           cd openhw-studio-emulator && npm ci
           cd ../OpenHW-studio-frontend
@@ -38,12 +44,16 @@ jobs:
           VITE_API_BASE_URL="/api" \
           VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
           NODE_OPTIONS="--max-old-space-size=4096" npm run build
-          cd .. && tar -czf frontend-dist.tar.gz -C OpenHW-studio-frontend/dist .
+          cd ..
+          tar --exclude='*:*' -czf frontend-dist.tar.gz -C OpenHW-studio-frontend/dist .
+          tar --exclude='*:*' -czf examples.tar.gz -C openhw-studio-examples/examples .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: frontend-dist
-          path: frontend-dist.tar.gz
+          name: desktop-bundles
+          path: |
+            frontend-dist.tar.gz
+            examples.tar.gz
 
   build:
     name: Build (${{ matrix.name }})
@@ -56,15 +66,15 @@ jobs:
           - name: Linux (.rpm, .deb, .AppImage)
             os: ubuntu-latest
             target_os: linux
-            cmd: npx electron-builder --linux rpm deb AppImage
+            cmd: npx electron-builder --linux rpm deb AppImage --publish never
           - name: Windows (.exe)
             os: windows-latest
             target_os: windows
-            cmd: npx electron-builder --win nsis
+            cmd: npx electron-builder --win nsis --publish never
           - name: macOS (.dmg)
             os: macos-latest
             target_os: darwin
-            cmd: npx electron-builder --mac dmg
+            cmd: npx electron-builder --mac dmg --publish never
 
     steps:
       - uses: actions/checkout@v4
@@ -77,26 +87,17 @@ jobs:
           path: openhw-studio-backend
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/checkout@v4
-        with:
-          repository: OpenHW-Studio/openhw-studio-examples
-          path: openhw-studio-examples
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
+          name: desktop-bundles
           path: .
 
-      - name: Extract frontend bundle
+      - name: Extract frontend and examples bundles
         shell: bash
         run: |
-          mkdir -p frontend-dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            tar --exclude='*:*' -xzf frontend-dist.tar.gz -C frontend-dist
-          else
-            tar -xzf frontend-dist.tar.gz -C frontend-dist
-          fi
+          mkdir -p frontend-dist openhw-studio-examples/examples
+          tar -xzf frontend-dist.tar.gz -C frontend-dist
+          tar -xzf examples.tar.gz -C openhw-studio-examples/examples
 
       - uses: actions/setup-node@v4
         with:
