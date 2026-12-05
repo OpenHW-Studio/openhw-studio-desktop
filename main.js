@@ -26,6 +26,7 @@ let gatewayProc = null;
 let uiServer = null;
 let currentSettings = null;
 let activeBackendPort = 5000;
+let activeUiPort = 4173;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -431,17 +432,19 @@ async function createWindow() {
   buildAppMenu();
 
   const resourcesRoot = getResourcesRoot();
-  const uiPort = await getFreePort(4173);
+  activeUiPort = await getFreePort(4173);
   activeBackendPort = await getFreePort(5000);
 
   startGateway(resourcesRoot, currentSettings.gatewayPort || 5030);
   startBackend(resourcesRoot, activeBackendPort);
-  await startStaticAndProxyServer(resourcesRoot, uiPort, activeBackendPort);
+  await startStaticAndProxyServer(resourcesRoot, activeUiPort, activeBackendPort);
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const headers = { ...(details.responseHeaders || {}) };
-    headers['Cross-Origin-Opener-Policy'] = ['same-origin'];
-    headers['Cross-Origin-Embedder-Policy'] = ['require-corp'];
+    if (details.url.startsWith(`http://127.0.0.1:${activeUiPort}`)) {
+      headers['Cross-Origin-Opener-Policy'] = ['same-origin'];
+      headers['Cross-Origin-Embedder-Policy'] = ['require-corp'];
+    }
     callback({ responseHeaders: headers });
   });
 
@@ -456,7 +459,7 @@ async function createWindow() {
     },
   });
 
-  await mainWindow.loadURL(`http://127.0.0.1:${uiPort}/simulator`);
+  await mainWindow.loadURL(`http://127.0.0.1:${activeUiPort}/simulator`);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
