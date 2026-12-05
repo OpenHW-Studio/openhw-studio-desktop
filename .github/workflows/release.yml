@@ -38,11 +38,12 @@ jobs:
           VITE_API_BASE_URL="/api" \
           VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
           NODE_OPTIONS="--max-old-space-size=4096" npm run build
+          cd .. && tar -czf frontend-dist.tar.gz -C OpenHW-studio-frontend/dist .
 
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
-          path: OpenHW-studio-frontend/dist
+          path: frontend-dist.tar.gz
 
   build:
     name: Build (${{ matrix.name }})
@@ -85,7 +86,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
-          path: frontend-dist
+          path: .
+
+      - name: Extract frontend bundle
+        shell: bash
+        run: |
+          mkdir -p frontend-dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            tar --exclude='*:*' -xzf frontend-dist.tar.gz -C frontend-dist
+          else
+            tar -xzf frontend-dist.tar.gz -C frontend-dist
+          fi
 
       - uses: actions/setup-node@v4
         with:
