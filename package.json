@@ -22,6 +22,7 @@
   "build": {
     "appId": "in.fossee.openhw.studio",
     "productName": "OpenHW Studio",
+    "executableName": "openhw-studio",
     "directories": {
       "output": "dist"
     },
@@ -51,7 +52,6 @@
     "linux": {
       "maintainer": "OpenHW Studio <support@openhw-studio.fossee.in>",
       "target": [
-        "rpm",
         "deb",
         "AppImage"
       ],

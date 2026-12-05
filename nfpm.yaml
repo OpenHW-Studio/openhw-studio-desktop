@@ -1,0 +1,22 @@
+name: openhw-studio-desktop
+arch: amd64
+platform: linux
+version: 1.0.0
+section: devel
+priority: optional
+maintainer: OpenHW Studio <support@openhw-studio.fossee.in>
+description: OpenHW Studio Hardware & IoT Simulator
+homepage: https://openhw-studio.fossee.in
+license: MIT
+depends:
+  - python3
+contents:
+  - src: dist/linux-unpacked/
+    dst: /opt/openhw-studio
+  - src: /opt/openhw-studio/openhw-studio
+    dst: /usr/bin/openhw-studio
+    type: symlink
+  - src: desktop/openhw-studio.desktop
+    dst: /usr/share/applications/openhw-studio.desktop
+  - src: node_modules/app-builder-lib/templates/icons/electron-linux/256x256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/openhw-studio.png

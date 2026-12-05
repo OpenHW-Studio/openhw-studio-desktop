@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=OpenHW Studio
+Comment=Hardware, IoT, and Embedded Systems Simulator
+Exec=/opt/openhw-studio/openhw-studio --no-sandbox %U
+Icon=openhw-studio
+Type=Application
+Categories=Development;Electronics;Education;
+Terminal=false
