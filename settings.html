@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OpenHW Studio — Desktop Settings</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #f8fafc; }
+  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 18px; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 12px; color: #93c5fd; text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  label { font-size: 13px; color: #cbd5e1; min-width: 150px; }
+  select, input[type="text"], input[type="url"] {
+    flex: 1; min-width: 220px; background: #0f172a; border: 1px solid #475569; border-radius: 6px;
+    color: #f8fafc; padding: 7px 10px; font-size: 13px;
+  }
+  button {
+    background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 6px;
+    padding: 7px 12px; font-size: 13px; cursor: pointer;
+  }
+  button.primary { background: #2563eb; border-color: #3b82f6; }
+  button.danger { background: #991b1b; border-color: #dc2626; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .status { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .ok { color: #4ade80; }
+  .warn { color: #fbbf24; }
+  .err { color: #f87171; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-weight: 600; }
+  .log { background: #020617; border: 1px solid #1e293b; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 12px; max-height: 130px; overflow: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OpenHW Studio Desktop Settings</h1>
+  <div class="sub">Configure backend connection, Arduino compiler source, board cores, and libraries.</div>
+
+  <div class="card">
+    <h2>1. Backend &amp; Cloud Connection</h2>
+    <div class="row">
+      <label for="backendMode">Backend Mode</label>
+      <select id="backendMode">
+        <option value="local">Local Bundled Backend (Offline / No Login)</option>
+        <option value="remote">Official Server Backend (https://openhw-studio.fossee.in)</option>
+        <option value="hybrid">Hybrid (Remote Auth/Cloud Projects + Local Compile Override)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="remoteUrl">Remote Server URL</label>
+      <input id="remoteUrl" type="url" value="https://openhw-studio.fossee.in" />
+    </div>
+    <div class="status">Note: Local Unified Gateway (<code>127.0.0.1:5030</code>) stays local in all modes so WiFi/BLE hardware works even with the remote server.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Compiler Configuration</h2>
+    <div class="row">
+      <label for="compilerMode">Compiler Mode</label>
+      <select id="compilerMode">
+        <option value="remote">Remote Server Compiler (Cloud arduino-cli)</option>
+        <option value="host">Host Machine arduino-cli (System Path)</option>
+        <option value="builtin">Built-in Managed arduino-cli (AppData)</option>
+        <option value="browser">In-Browser Compiler (AVR/ARM JS)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="hostCliPath">Host arduino-cli Path</label>
+      <input id="hostCliPath" type="text" placeholder="Auto-detect from PATH or enter custom path" />
+      <button onclick="probeCli()">Detect</button>
+    </div>
+    <div id="cliStatus" class="status">Checking arduino-cli...</div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" onclick="installBuiltin()">Install / Update Built-in arduino-cli</button>
+      <button onclick="installCore('arduino:avr')">Install AVR Core</button>
+      <button onclick="installCore('rp2040:rp2040')">Install RP2040/Pico Core</button>
+      <button onclick="installCore('esp32:esp32')">Install ESP32 Core</button>
+      <button onclick="installCore('STMicroelectronics:stm32')">Install STM32 Core</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Library Management (Local arduino-cli)</h2>
+    <div class="row">
+      <input id="libSearchInput" type="text" placeholder="Search Arduino libraries (e.g. Servo, DHT, Adafruit NeoPixel)..." />
+      <button class="primary" onclick="searchLibs()">Search</button>
+      <button onclick="loadInstalledLibs()">Refresh Installed</button>
+    </div>
+    <div id="libResults"></div>
+    <h3 style="font-size:13px;color:#cbd5e1;margin:12px 0 4px">Installed Libraries</h3>
+    <div id="installedLibs" class="status">Click "Refresh Installed" (requires Host or Built-in arduino-cli).</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <div class="row" style="margin:0">
+        <button onclick="window.openhwDesktop.openDataFolder()">Open AppData Folder</button>
+        <button onclick="window.openhwDesktop.openGatewayGui()">Open Gateway Dashboard</button>
+      </div>
+      <button class="primary" onclick="saveAll()">Save &amp; Apply Settings</button>
+    </div>
+    <div id="outputLog" class="log">Ready.</div>
+  </div>
+</div>
+
+<script>
+const api = window.openhwDesktop;
+function log(msg) {
+  const el = document.getElementById('outputLog');
+  el.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n' + el.textContent;
+}
+
+async function init() {
+  const s = await api.getSettings();
+  document.getElementById('backendMode').value = s.backendMode || 'local';
+  document.getElementById('remoteUrl').value = s.remoteUrl || 'https://openhw-studio.fossee.in';
+  document.getElementById('compilerMode').value = s.compilerMode || 'remote';
+  document.getElementById('hostCliPath').value = s.hostArduinoCliPath || '';
+  await probeCli();
+}
+
+async function probeCli() {
+  const custom = document.getElementById('hostCliPath').value;
+  const info = await api.probeCli(custom);
+  const el = document.getElementById('cliStatus');
+  const hostTxt = info.host.found ? ('Host: ' + info.host.path + ' (' + info.host.version + ')') : 'Host: not found';
+  const builtinTxt = info.builtin.found ? ('Built-in: ' + info.builtin.path + ' (' + info.builtin.version + ')') : 'Built-in: not installed';
+  el.innerHTML = '<span class="' + (info.host.found || info.builtin.found ? 'ok' : 'warn') + '">' + hostTxt + ' | ' + builtinTxt + '</span>';
+}
+
+async function saveAll() {
+  const next = {
+    backendMode: document.getElementById('backendMode').value,
+    remoteUrl: document.getElementById('remoteUrl').value.trim(),
+    compilerMode: document.getElementById('compilerMode').value,
+    hostArduinoCliPath: document.getElementById('hostCliPath').value.trim(),
+  };
+  await api.saveSettings(next);
+  log('Settings saved & applied (backend=' + next.backendMode + ', compiler=' + next.compilerMode + ').');
+  await probeCli();
+}
+
+async function installBuiltin() {
+  log('Downloading official arduino-cli...');
+  try {
+    const res = await api.installBuiltinCli();
+    log('Installed built-in arduino-cli: ' + res.path + ' (' + res.version + ')');
+    await probeCli();
+  } catch (e) {
+    log('Error installing built-in arduino-cli: ' + (e.message || e));
+  }
+}
+
+async function installCore(coreId) {
+  log('Installing core ' + coreId + ' (this may take a minute)...');
+  try {
+    const out = await api.installCore(coreId);
+    log('Core ' + coreId + ' output:\n' + out.trim());
+  } catch (e) {
+    log('Core install error: ' + (e.message || e));
+  }
+}
+
+async function searchLibs() {
+  const q = document.getElementById('libSearchInput').value.trim();
+  if (!q) return;
+  log('Searching libraries for "' + q + '"...');
+  try {
+    const data = await api.searchLibraries(q);
+    const libs = (data.libraries || []).slice(0, 15);
+    if (!libs.length) {
+      document.getElementById('libResults').innerHTML = '<div class="status">No matching libraries found.</div>';
+      return;
+    }
+    document.getElementById('libResults').innerHTML = '<table><tr><th>Library</th><th>Version</th><th>Action</th></tr>' +
+      libs.map((l) => '<tr><td>' + l.name + '</td><td>' + ((l.latest && l.latest.version) || '-') + '</td><td><button onclick="installLib(\'' + l.name.replace(/'/g, "\\'") + '\')">Install</button></td></tr>').join('') +
+      '</table>';
+  } catch (e) {
+    log('Search error: ' + (e.message || e));
+  }
+}
+
+async function loadInstalledLibs() {
+  try {
+    const data = await api.listLibraries();
+    const libs = data.installed_libraries || data.libraries || [];
+    if (!libs.length) {
+      document.getElementById('installedLibs').textContent = 'No user libraries installed.';
+      return;
+    }
+    document.getElementById('installedLibs').innerHTML = '<table><tr><th>Name</th><th>Version</th><th>Action</th></tr>' +
+      libs.map((item) => {
+        const lib = item.library || item;
+        return '<tr><td>' + lib.name + '</td><td>' + (lib.version || '-') + '</td><td><button class="danger" onclick="uninstallLib(\'' + String(lib.name).replace(/'/g, "\\'") + '\')">Uninstall</button></td></tr>';
+      }).join('') + '</table>';
+  } catch (e) {
+    log('List installed error: ' + (e.message || e));
+  }
+}
+
+async function installLib(name) {
+  log('Installing library "' + name + '"...');
+  try {
+    const out = await api.installLibrary(name);
+    log(out.trim() || ('Installed ' + name));
+    await loadInstalledLibs();
+  } catch (e) {
+    log('Install error: ' + (e.message || e));
+  }
+}
+
+async function uninstallLib(name) {
+  log('Uninstalling library "' + name + '"...');
+  try {
+    const out = await api.uninstallLibrary(name);
+    log(out.trim() || ('Uninstalled ' + name));
+    await loadInstalledLibs();
+  } catch (e) {
+    log('Uninstall error: ' + (e.message || e));
+  }
+}
+
+init();
+</script>
+</body>
+</html>
