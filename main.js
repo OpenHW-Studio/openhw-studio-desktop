@@ -114,8 +114,18 @@ function stopBackend() {
   }
 }
 
+function needsLocalBackend(settings) {
+  if (!settings) return false;
+  if (settings.backendMode === 'local') return true;
+  return settings.compilerMode === 'host' || settings.compilerMode === 'builtin';
+}
+
 function startBackend(resourcesRoot, backendPort) {
   stopBackend();
+  if (!needsLocalBackend(currentSettings)) {
+    console.log('[Desktop] Remote mode active — skipping local backend process.');
+    return;
+  }
   const backendDir = path.join(resourcesRoot, 'backend');
   const entry = path.join(backendDir, 'src', 'server.js');
   if (!fs.existsSync(entry)) {
@@ -130,6 +140,7 @@ function startBackend(resourcesRoot, backendPort) {
   const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
   const examplesDir = path.join(backendDir, 'openhw-studio-examples', 'examples');
   const activeCli = resolveActiveArduinoCli(userData, currentSettings);
+  const role = currentSettings.backendMode === 'local' ? '' : 'compiler';
 
   backendProc = spawn(process.execPath, [entry], {
     cwd: backendDir,
@@ -137,6 +148,7 @@ function startBackend(resourcesRoot, backendPort) {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       PORT: String(backendPort),
+      ROLE: role,
       DATA_ROOT: dataRoot,
       EXAMPLES_DIR: fs.existsSync(examplesDir) ? examplesDir : '',
       ARDUINO_CLI_PATH: activeCli || 'arduino-cli',
@@ -204,11 +216,15 @@ function proxyRequest(req, res, backendPort) {
     return;
   }
 
+  const localPath = (currentSettings.backendMode !== 'local' && reqUrl.startsWith('/api/lib-'))
+    ? reqUrl.replace(/^\/api\/lib-/, '/api/compile/lib-')
+    : reqUrl;
+
   const proxyReq = http.request(
     {
       hostname: '127.0.0.1',
       port: backendPort,
-      path: reqUrl,
+      path: localPath,
       method: req.method,
       headers: req.headers,
     },
