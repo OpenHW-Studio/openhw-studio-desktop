@@ -7,7 +7,7 @@ const util = require('util');
 const execFileAsync = util.promisify(execFile);
 
 const DEFAULT_SETTINGS = {
-  backendMode: 'local', // 'local' | 'remote' | 'hybrid'
+  backendMode: 'remote', // 'remote' | 'hybrid' | 'local'
   remoteUrl: 'https://openhw-studio.fossee.in',
   compilerMode: 'remote', // 'remote' | 'host' | 'builtin' | 'browser'
   hostArduinoCliPath: '',
@@ -176,3 +176,4 @@ module.exports = {
   runCliJson,
   runCliText,
 };
+

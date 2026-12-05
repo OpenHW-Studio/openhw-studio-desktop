@@ -20,6 +20,7 @@ const {
 
 let mainWindow = null;
 let settingsWindow = null;
+let gatewayWindow = null;
 let backendProc = null;
 let gatewayProc = null;
 let uiServer = null;
@@ -73,7 +74,15 @@ function getFreePort(preferred) {
   });
 }
 
+function stopGateway() {
+  if (gatewayProc) {
+    try { gatewayProc.kill('SIGTERM'); } catch {}
+    gatewayProc = null;
+  }
+}
+
 function startGateway(resourcesRoot, port) {
+  if (gatewayProc) return;
   const gwDir = path.join(resourcesRoot, 'gateway');
   const binName = process.platform === 'win32' ? 'openhw-gw.exe' : 'openhw-gw';
   const gwBin = path.join(gwDir, binName);
@@ -276,14 +285,38 @@ function openSettingsWindow() {
   });
 }
 
+function openGatewayWindow() {
+  if (gatewayWindow && !gatewayWindow.isDestroyed()) {
+    gatewayWindow.focus();
+    return;
+  }
+  gatewayWindow = new BrowserWindow({
+    width: 1100,
+    height: 780,
+    title: 'OpenHW Studio — Unified Gateway',
+    parent: mainWindow || undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  gatewayWindow.setMenuBarVisibility(false);
+  gatewayWindow.loadFile(path.join(__dirname, 'gateway.html'));
+  gatewayWindow.on('closed', () => {
+    gatewayWindow = null;
+  });
+}
+
 function buildAppMenu() {
   const template = [
     {
       label: 'File',
       submenu: [
         { label: 'Settings...', accelerator: 'CmdOrCtrl+,', click: openSettingsWindow },
+        { label: 'Gateway Panel...', accelerator: 'CmdOrCtrl+G', click: openGatewayWindow },
         {
-          label: 'Open Gateway Dashboard',
+          label: 'Open Gateway in Browser',
           click: () => shell.openExternal(`http://127.0.0.1:${currentSettings.gatewayPort || 5030}/`),
         },
         { type: 'separator' },
@@ -360,6 +393,23 @@ function registerIpc() {
   ipcMain.handle('desktop:uninstall-lib', (_ev, name) => runCliText(getCli(), ['lib', 'uninstall', String(name || '')]));
   ipcMain.handle('desktop:open-data-folder', () => shell.openPath(userData));
   ipcMain.handle('desktop:open-gateway-gui', () => shell.openExternal(`http://127.0.0.1:${currentSettings.gatewayPort || 5030}/`));
+  ipcMain.handle('desktop:gateway-status', () => new Promise((resolve) => {
+    const port = currentSettings.gatewayPort || 5030;
+    const req = http.get(`http://127.0.0.1:${port}/api/status`, { timeout: 600 }, (res) => {
+      res.resume();
+      resolve({ running: res.statusCode === 200, port });
+    });
+    req.on('error', () => resolve({ running: Boolean(gatewayProc), port }));
+    req.on('timeout', () => { req.destroy(); resolve({ running: Boolean(gatewayProc), port }); });
+  }));
+  ipcMain.handle('desktop:gateway-start', () => {
+    startGateway(getResourcesRoot(), currentSettings.gatewayPort || 5030);
+    return { ok: true };
+  });
+  ipcMain.handle('desktop:gateway-stop', () => {
+    stopGateway();
+    return { ok: true };
+  });
 }
 
 function stopChildren() {

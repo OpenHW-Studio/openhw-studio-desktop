@@ -14,4 +14,7 @@ contextBridge.exposeInMainWorld('openhwDesktop', {
   uninstallLibrary: (name) => ipcRenderer.invoke('desktop:uninstall-lib', name),
   openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
   openGatewayGui: () => ipcRenderer.invoke('desktop:open-gateway-gui'),
+  getGatewayStatus: () => ipcRenderer.invoke('desktop:gateway-status'),
+  startGateway: () => ipcRenderer.invoke('desktop:gateway-start'),
+  stopGateway: () => ipcRenderer.invoke('desktop:gateway-stop'),
 });

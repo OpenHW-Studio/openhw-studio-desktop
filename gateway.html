@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>OpenHW Studio — Unified Gateway</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; }
+  .left { display: flex; align-items: center; gap: 10px; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+  .on { background: #14532d; color: #86efac; }
+  .off { background: #7f1d1d; color: #fca5a5; }
+  .btns { display: flex; gap: 8px; }
+  button { background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  button.primary { background: #2563eb; border-color: #3b82f6; }
+  button.danger { background: #991b1b; border-color: #dc2626; }
+  .frame-wrap { flex: 1; position: relative; display: flex; }
+  iframe { width: 100%; height: 100%; border: 0; background: #0f172a; }
+  .offline { margin: auto; text-align: center; color: #94a3b8; font-size: 14px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="left">
+      <strong>OpenHW Unified Gateway</strong>
+      <span id="gwBadge" class="badge off">Checking...</span>
+      <span id="gwUrl" style="font-size:12px;color:#94a3b8"></span>
+    </div>
+    <div class="btns">
+      <button class="primary" onclick="startGw()">Start Gateway</button>
+      <button class="danger" onclick="stopGw()">Stop Gateway</button>
+      <button onclick="reloadFrame()">Reload GUI</button>
+      <button onclick="window.openhwDesktop.openGatewayGui()">Open in Browser</button>
+    </div>
+  </div>
+  <div class="frame-wrap">
+    <iframe id="gwFrame" style="display:none"></iframe>
+    <div id="gwOffline" class="offline">Gateway is not running. Click <strong>Start Gateway</strong> above.</div>
+  </div>
+
+<script>
+const api = window.openhwDesktop;
+let currentLoadedUrl = '';
+
+async function refresh() {
+  const st = await api.getGatewayStatus();
+  const badge = document.getElementById('gwBadge');
+  const urlEl = document.getElementById('gwUrl');
+  const frame = document.getElementById('gwFrame');
+  const offline = document.getElementById('gwOffline');
+
+  const url = 'http://127.0.0.1:' + st.port + '/';
+  urlEl.textContent = url;
+
+  if (st.running) {
+    badge.className = 'badge on';
+    badge.textContent = 'Running (:' + st.port + ')';
+    offline.style.display = 'none';
+    frame.style.display = 'block';
+    if (currentLoadedUrl !== url) {
+      currentLoadedUrl = url;
+      frame.src = url;
+    }
+  } else {
+    badge.className = 'badge off';
+    badge.textContent = 'Stopped';
+    frame.style.display = 'none';
+    offline.style.display = 'block';
+    currentLoadedUrl = '';
+  }
+}
+
+async function startGw() {
+  await api.startGateway();
+  setTimeout(refresh, 700);
+}
+
+async function stopGw() {
+  await api.stopGateway();
+  setTimeout(refresh, 400);
+}
+
+function reloadFrame() {
+  const frame = document.getElementById('gwFrame');
+  if (frame.src) frame.src = frame.src;
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
