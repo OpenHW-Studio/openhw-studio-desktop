@@ -1,0 +1,87 @@
+{
+  "name": "openhw-studio-desktop",
+  "version": "1.0.0",
+  "description": "OpenHW Studio Desktop App (Frontend + Backend + Unified Gateway)",
+  "main": "main.js",
+  "homepage": "https://openhw-studio.fossee.in",
+  "author": "OpenHW Studio <support@openhw-studio.fossee.in>",
+  "license": "MIT",
+  "scripts": {
+    "stage": "bash scripts/stage-assets.sh",
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist:linux": "electron-builder --linux rpm AppImage",
+    "dist:deb": "electron-builder --linux deb",
+    "dist:win": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "in.fossee.openhw.studio",
+    "productName": "OpenHW Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/frontend",
+        "to": "frontend"
+      },
+      {
+        "from": "resources/backend",
+        "to": "backend"
+      },
+      {
+        "from": "resources/gateway",
+        "to": "gateway"
+      }
+    ],
+    "linux": {
+      "maintainer": "OpenHW Studio <support@openhw-studio.fossee.in>",
+      "target": [
+        "rpm",
+        "deb",
+        "AppImage"
+      ],
+      "category": "Development;Electronics;Education;",
+      "synopsis": "OpenHW Studio Hardware & IoT Simulator",
+      "description": "Offline/online hardware simulator for Arduino, Pico/RP2040, ESP32, and STM32 with unified WiFi/BLE gateway."
+    },
+    "rpm": {
+      "depends": [
+        "python3"
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools"
+    }
+  }
+}

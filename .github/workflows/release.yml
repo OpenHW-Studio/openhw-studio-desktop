@@ -1,0 +1,114 @@
+name: Build & Release Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (.rpm, .deb, .AppImage)
+            os: ubuntu-latest
+            target_os: linux
+            cmd: npx electron-builder --linux rpm deb AppImage
+          - name: Windows (.exe)
+            os: windows-latest
+            target_os: windows
+            cmd: npx electron-builder --win nsis
+          - name: macOS (.dmg)
+            os: macos-latest
+            target_os: darwin
+            cmd: npx electron-builder --mac dmg
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: openhw-studio-desktop
+
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/OpenHW-studio-frontend
+          path: OpenHW-studio-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/openhw-studio-emulator
+          path: openhw-studio-emulator
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/openhw-studio-backend
+          path: openhw-studio-backend
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenHW-Studio/openhw-studio-examples
+          path: openhw-studio-examples
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install Linux RPM/DEB packagers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Install emulator & frontend deps
+        shell: bash
+        run: |
+          cd openhw-studio-emulator && npm ci
+          cd ../OpenHW-studio-frontend && npm install --legacy-peer-deps
+
+      - name: Install desktop app deps & stage assets
+        shell: bash
+        run: |
+          cd openhw-studio-desktop
+          npm install
+          bash scripts/stage-assets.sh ${{ matrix.target_os }}
+
+      - name: Build installer
+        shell: bash
+        run: |
+          cd openhw-studio-desktop
+          ${{ matrix.cmd }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhw-studio-${{ matrix.target_os }}
+          path: |
+            openhw-studio-desktop/dist/*.exe
+            openhw-studio-desktop/dist/*.rpm
+            openhw-studio-desktop/dist/*.deb
+            openhw-studio-desktop/dist/*.AppImage
+            openhw-studio-desktop/dist/*.dmg
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            openhw-studio-desktop/dist/*.exe
+            openhw-studio-desktop/dist/*.rpm
+            openhw-studio-desktop/dist/*.deb
+            openhw-studio-desktop/dist/*.AppImage
+            openhw-studio-desktop/dist/*.dmg
+
