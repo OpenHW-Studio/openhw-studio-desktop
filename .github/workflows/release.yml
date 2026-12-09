@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag to publish a GitHub Release for (e.g. v1.0.1). Leave empty to only build artifacts.'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -32,6 +37,27 @@ jobs:
           path: openhw-studio-examples
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # This repo, for scripts/stage-wasm-assets.sh (used below).
+      - uses: actions/checkout@v4
+        with:
+          path: openhw-studio-desktop
+
+      # In-browser compiler static assets (published Pages tree source).
+      # Public repo: no token needed. Sparse: only the assembly inputs.
+      - uses: actions/checkout@v4
+        with:
+          repository: danish9661/arduino-compiler-wasm
+          path: wasm-compiler-src
+          sparse-checkout: |
+            web
+            data
+            libraries
+            dist
+            eval/pack100
+            toolchain
+            src/engine
+          sparse-checkout-cone-mode: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -43,8 +69,13 @@ jobs:
           npm install --legacy-peer-deps
           VITE_API_BASE_URL="/api" \
           VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
+          VITE_COMPILE_ASSET_BASE="/compile-assets" \
           NODE_OPTIONS="--max-old-space-size=4096" npm run build
           cd ..
+          # Bundle the in-browser compiler WASM assets into the frontend
+          # dist so the packaged app compiles in-browser fully offline.
+          WASM_REQUIRED=1 WASM_OUT_DIR="$PWD/OpenHW-studio-frontend/dist/compile-assets" \
+            bash openhw-studio-desktop/scripts/stage-wasm-assets.sh "$PWD/wasm-compiler-src"
           tar --exclude='*:*' -czf frontend-dist.tar.gz -C OpenHW-studio-frontend/dist .
           tar --exclude='*:*' -czf examples.tar.gz -C openhw-studio-examples/examples .
 
@@ -140,13 +171,31 @@ jobs:
             openhw-studio-desktop/dist/*.AppImage
             openhw-studio-desktop/dist/*.dmg
 
+  # Single publish job (the matrix jobs above must NOT each create the
+  # release — they race). Runs only for a v* tag push, or a manual
+  # dispatch that provided release_tag.
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openhw-studio-*
+          path: artifacts
+          merge-multiple: true
+
       - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: OpenHW Studio ${{ inputs.release_tag || github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            openhw-studio-desktop/dist/*.exe
-            openhw-studio-desktop/dist/*.rpm
-            openhw-studio-desktop/dist/*.deb
-            openhw-studio-desktop/dist/*.AppImage
-            openhw-studio-desktop/dist/*.dmg
+            artifacts/*.exe
+            artifacts/*.rpm
+            artifacts/*.deb
+            artifacts/*.AppImage
+            artifacts/*.dmg

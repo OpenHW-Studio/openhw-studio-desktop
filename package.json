@@ -47,6 +47,10 @@
       {
         "from": "resources/gateway",
         "to": "gateway"
+      },
+      {
+        "from": "resources/cli",
+        "to": "cli"
       }
     ],
     "linux": {

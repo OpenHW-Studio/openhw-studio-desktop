@@ -6,16 +6,26 @@
 <title>OpenHW Studio — Desktop Settings</title>
 <style>
   :root { color-scheme: dark; }
+  html { scroll-behavior: smooth; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; }
-  .wrap { max-width: 900px; margin: 0 auto; padding: 20px; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 20px; }
   h1 { font-size: 20px; margin: 0 0 4px; color: #f8fafc; }
-  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 18px; }
-  .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 14px; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; position: sticky; top: 0; background: #0f172a; padding: 10px 0; z-index: 5; }
+  .nav a { color: #93c5fd; text-decoration: none; font-size: 12px; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; background: #1e293b; }
+  .nav a:hover { border-color: #3b82f6; color: #f8fafc; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 14px; scroll-margin-top: 70px; }
   .card h2 { font-size: 14px; margin: 0 0 12px; color: #93c5fd; text-transform: uppercase; letter-spacing: .04em; }
+  .card h3 { font-size: 13px; color: #cbd5e1; margin: 16px 0 8px; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
   label { font-size: 13px; color: #cbd5e1; min-width: 150px; }
+  label.inline { min-width: auto; }
   select, input[type="text"], input[type="url"] {
     flex: 1; min-width: 220px; background: #0f172a; border: 1px solid #475569; border-radius: 6px;
+    color: #f8fafc; padding: 7px 10px; font-size: 13px;
+  }
+  input[type="number"] {
+    width: 100px; background: #0f172a; border: 1px solid #475569; border-radius: 6px;
     color: #f8fafc; padding: 7px 10px; font-size: 13px;
   }
   button {
@@ -25,82 +35,183 @@
   button.primary { background: #2563eb; border-color: #3b82f6; }
   button.danger { background: #991b1b; border-color: #dc2626; }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  .status { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .status { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
   .ok { color: #4ade80; }
   .warn { color: #fbbf24; }
   .err { color: #f87171; }
+  .kv { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; font-size: 12px; }
+  .kv .k { color: #94a3b8; min-width: 190px; }
+  .kv .v { color: #e2e8f0; word-break: break-all; }
+  .core-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid #243146; }
+  .core-row:last-of-type { border-bottom: none; }
+  .core-row .name { min-width: 230px; font-size: 13px; color: #f8fafc; }
+  .core-row .st { flex: 1; min-width: 180px; font-size: 12px; color: #94a3b8; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; }
   th { color: #94a3b8; font-weight: 600; }
-  .log { background: #020617; border: 1px solid #1e293b; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 12px; max-height: 130px; overflow: auto; white-space: pre-wrap; }
+  .log { background: #020617; border: 1px solid #1e293b; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>OpenHW Studio Desktop Settings</h1>
-  <div class="sub">Configure backend connection, Arduino compiler source, board cores, and libraries.</div>
+  <div class="sub">Manage the server connection, compiler, board cores, libraries, gateway and backups. Changes in sections 1 &amp; 4 apply when you click <strong>Save &amp; Apply</strong> at the bottom.</div>
 
-  <div class="card">
-    <h2>1. Backend &amp; Cloud Connection</h2>
+  <nav class="nav">
+    <a href="#sec-connection">1 · Connection &amp; Compiler</a>
+    <a href="#sec-cli">2 · Arduino CLI &amp; Cores</a>
+    <a href="#sec-libs">3 · Libraries</a>
+    <a href="#sec-gateway">4 · Gateway</a>
+    <a href="#sec-backup">5 · Backup &amp; Data</a>
+  </nav>
+
+  <!-- ============ 1. CONNECTION & COMPILER ============ -->
+  <div class="card" id="sec-connection">
+    <h2>1. Connection &amp; Compiler</h2>
     <div class="row">
-      <label for="backendMode">Backend Mode</label>
-      <select id="backendMode">
-        <option value="local">Local Bundled Backend (Offline / No Login)</option>
-        <option value="remote">Official Server Backend (https://openhw-studio.fossee.in)</option>
-        <option value="hybrid">Hybrid (Remote Auth/Cloud Projects + Local Compile Override)</option>
+      <label for="connectionMode">Connection Mode</label>
+      <select id="connectionMode">
+        <option value="online">Online — real OpenHW server (login, community, classroom, cloud projects)</option>
+        <option value="offline">Offline — bundled local backend (simulator + compiler only, no login)</option>
       </select>
     </div>
     <div class="row">
       <label for="remoteUrl">Remote Server URL</label>
       <input id="remoteUrl" type="url" value="https://openhw-studio.fossee.in" />
     </div>
-    <div class="status">Note: Local Unified Gateway (<code>127.0.0.1:5030</code>) stays local in all modes so WiFi/BLE hardware works even with the remote server.</div>
-  </div>
-
-  <div class="card">
-    <h2>2. Compiler Configuration</h2>
     <div class="row">
       <label for="compilerMode">Compiler Mode</label>
       <select id="compilerMode">
-        <option value="remote">Remote Server Compiler (Cloud arduino-cli)</option>
-        <option value="host">Host Machine arduino-cli (System Path)</option>
-        <option value="builtin">Built-in Managed arduino-cli (AppData)</option>
-        <option value="browser">In-Browser Compiler (AVR/ARM JS)</option>
+        <option value="remote">Remote — hosted compiler worker (via the real backend)</option>
+        <option value="host">Host — arduino-cli already installed on this machine</option>
+        <option value="builtin">Built-in — arduino-cli managed by this app (shipped/downloaded + cores below)</option>
+        <option value="browser">Browser — in-app WASM compiler first, backend as fallback</option>
       </select>
+    </div>
+    <div class="row">
+      <label for="compilerFallback">Compiler fallback</label>
+      <label class="inline"><input type="checkbox" id="compilerFallback" /> If the selected compiler is unreachable, retry with another available one (remote ↔ local CLI)</label>
     </div>
     <div class="row">
       <label for="hostCliPath">Host arduino-cli Path</label>
       <input id="hostCliPath" type="text" placeholder="Auto-detect from PATH or enter custom path" />
       <button onclick="probeCli()">Detect</button>
     </div>
-    <div id="cliStatus" class="status">Checking arduino-cli...</div>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" onclick="installBuiltin()">Install / Update Built-in arduino-cli</button>
-      <button onclick="installCore('arduino:avr')">Install AVR Core</button>
-      <button onclick="installCore('rp2040:rp2040')">Install RP2040/Pico Core</button>
-      <button onclick="installCore('esp32:esp32')">Install ESP32 Core</button>
-      <button onclick="installCore('STMicroelectronics:stm32')">Install STM32 Core</button>
+    <div class="status">
+      <strong>Online</strong> is the normal mode: accounts, community, classroom and cloud projects always come from the real server.
+      Pick <strong>Host</strong> or <strong>Built-in</strong> as compiler and sketches compile on this machine while everything else stays online.
+      <strong>Offline</strong> runs the whole bundled backend locally — simulator, bundled examples and local compiles work; login/community/classroom do not (by design, no server).
+      The Unified Gateway (section 4) stays local in every mode so WiFi/BLE hardware works regardless.
     </div>
   </div>
 
-  <div class="card">
-    <h2>3. Library Management (Local arduino-cli)</h2>
+  <!-- ============ 2. ARDUINO CLI & BOARD CORES ============ -->
+  <div class="card" id="sec-cli">
+    <h2>2. Arduino CLI &amp; Board Cores</h2>
+    <div class="status" style="margin:0 0 10px">
+      Versions for every arduino-cli source. <strong>Active</strong> is the one your selected Compiler Mode (section 1) will use —
+      Host and Built-in/Shipped are checked independently, so you can compare before switching.
+    </div>
+    <div class="kv"><span class="k">Host arduino-cli</span><span class="v" id="cliHost">checking…</span></div>
+    <div class="kv"><span class="k">Built-in (downloaded by app)</span><span class="v" id="cliBuiltin">checking…</span></div>
+    <div class="kv"><span class="k">Shipped with the installer</span><span class="v" id="cliBundled">checking…</span></div>
+    <div class="kv"><span class="k">Active CLI (selected mode)</span><span class="v" id="cliActive">checking…</span></div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="probeCli()">Refresh Versions &amp; Cores</button>
+      <button onclick="installBuiltin(this)">Download / Update Built-in CLI</button>
+      <button class="primary" id="packBtn" onclick="installPack(this)">Install Compiler Pack (CLI + All Cores)</button>
+    </div>
+    <div class="status">
+      Built-in CLI is a <strong>pinned</strong> download (see Settings → activity log for the exact version) into this app's data folder — updating it never touches a host install.
+      The Compiler Pack additionally downloads AVR + RP2040 + ESP32 + STM32 board cores (several GB total, several minutes, one time).
+      “Install / Update” a core below installs the latest release for the <strong>active</strong> CLI and is also how you update cores later.
+    </div>
+
+    <h3>Board cores (for the active CLI)</h3>
+    <div class="core-row">
+      <span class="name">AVR — <code>arduino:avr</code></span>
+      <span class="st" id="core-arduino-avr">checking…</span>
+      <button onclick="installCore('arduino:avr', this)">Install / Update</button>
+    </div>
+    <div class="core-row">
+      <span class="name">RP2040 / Pico — <code>rp2040:rp2040</code></span>
+      <span class="st" id="core-rp2040-rp2040">checking…</span>
+      <button onclick="installCore('rp2040:rp2040', this)">Install / Update</button>
+    </div>
+    <div class="core-row">
+      <span class="name">ESP32 — <code>esp32:esp32</code></span>
+      <span class="st" id="core-esp32-esp32">checking…</span>
+      <button onclick="installCore('esp32:esp32', this)">Install / Update</button>
+    </div>
+    <div class="core-row">
+      <span class="name">STM32 — <code>STMicroelectronics:stm32</code></span>
+      <span class="st" id="core-STMicroelectronics-stm32">checking…</span>
+      <button onclick="installCore('STMicroelectronics:stm32', this)">Install / Update</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="updateAllCores(this)">Update All Cores</button>
+      <button onclick="probeCli()">Refresh Installed Cores</button>
+    </div>
+    <div class="status">Cores install into the active CLI's data directory: Built-in/Shipped → app-owned folder (safe to reinstall the app); Host → your existing <code>~/.arduino15</code>.</div>
+  </div>
+
+  <!-- ============ 3. LIBRARY MANAGEMENT ============ -->
+  <div class="card" id="sec-libs">
+    <h2>3. Library Management</h2>
+    <div class="status" style="margin:0 0 10px">Search, install and remove Arduino libraries for the <strong>active</strong> CLI (section 2). Requires Host or Built-in compiler mode with a working arduino-cli.</div>
     <div class="row">
       <input id="libSearchInput" type="text" placeholder="Search Arduino libraries (e.g. Servo, DHT, Adafruit NeoPixel)..." />
       <button class="primary" onclick="searchLibs()">Search</button>
       <button onclick="loadInstalledLibs()">Refresh Installed</button>
     </div>
     <div id="libResults"></div>
-    <h3 style="font-size:13px;color:#cbd5e1;margin:12px 0 4px">Installed Libraries</h3>
+    <h3>Installed Libraries</h3>
     <div id="installedLibs" class="status">Click "Refresh Installed" (requires Host or Built-in arduino-cli).</div>
   </div>
 
-  <div class="card">
+  <!-- ============ 4. GATEWAY ============ -->
+  <div class="card" id="sec-gateway">
+    <h2>4. Unified Gateway (WiFi / BLE hardware)</h2>
+    <div class="row">
+      <label for="gatewayPort">Gateway Port</label>
+      <input type="number" id="gatewayPort" min="1" max="65535" step="1" value="5030" />
+      <span class="status" id="gwStatus">checking…</span>
+    </div>
+    <div class="row">
+      <button onclick="refreshGateway()">Refresh Status</button>
+      <button onclick="gatewayAction('start')">Start Gateway</button>
+      <button onclick="gatewayAction('stop')">Stop Gateway</button>
+      <button onclick="window.openhwDesktop.openGatewayWindow()">Open Gateway Panel</button>
+      <button onclick="window.openhwDesktop.openGatewayGui()">Open in Browser</button>
+    </div>
+    <div class="status">
+      The gateway always runs locally (<code>127.0.0.1:&lt;port&gt;</code>) in online and offline modes — it bridges real WiFi/BLE hardware to the simulator and is never proxied to the server.
+      Changing the port applies on Save &amp; Apply (bottom) and restarts the gateway. Status auto-refreshes every 5 seconds while this window is open.
+    </div>
+  </div>
+
+  <!-- ============ 5. BACKUP & DATA ============ -->
+  <div class="card" id="sec-backup">
+    <h2>5. Backup &amp; Data</h2>
+    <div class="row">
+      <button onclick="exportSettings(this)">Export Settings</button>
+      <button onclick="importSettings(this)">Import Settings</button>
+      <button onclick="backupData(this)">Backup App Data (.tar.gz)</button>
+      <button onclick="window.openhwDesktop.openDataFolder()">Open App Data Folder</button>
+      <button class="danger" onclick="resetSettings(this)">Reset Settings to Defaults</button>
+    </div>
+    <div class="status">
+      <strong>Export/Import Settings</strong> moves just your choices above (connection, compiler, paths, ports) between machines.
+      <strong>Backup App Data</strong> archives the whole app data folder — settings, downloaded arduino-cli and all installed board cores/libraries (can be several GB).
+      To restore a full backup: quit the app, extract the archive over the app data folder, relaunch.
+      Reset restores Online + Remote defaults (your installed cores/CLI downloads are <em>not</em> deleted).
+    </div>
+  </div>
+
+  <!-- ============ ACTIVITY & APPLY ============ -->
+  <div class="card" id="sec-apply">
     <div class="row" style="justify-content:space-between;margin-bottom:8px">
-      <div class="row" style="margin:0">
-        <button onclick="window.openhwDesktop.openDataFolder()">Open AppData Folder</button>
-        <button onclick="window.openhwDesktop.openGatewayGui()">Open Gateway Dashboard</button>
-      </div>
+      <h2 style="margin:0">Activity</h2>
       <button class="primary" onclick="saveAll()">Save &amp; Apply Settings</button>
     </div>
     <div id="outputLog" class="log">Ready.</div>
@@ -113,62 +224,155 @@ function log(msg) {
   const el = document.getElementById('outputLog');
   el.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n' + el.textContent;
 }
+function scrollToLog() {
+  const el = document.getElementById('outputLog');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function setBtnBusy(btn, busy) { if (btn) btn.disabled = busy; }
 
 async function init() {
   const s = await api.getSettings();
-  document.getElementById('backendMode').value = s.backendMode || 'local';
+  const conn = s.connectionMode || (s.backendMode === 'local' ? 'offline' : 'online');
+  document.getElementById('connectionMode').value = conn;
   document.getElementById('remoteUrl').value = s.remoteUrl || 'https://openhw-studio.fossee.in';
   document.getElementById('compilerMode').value = s.compilerMode || 'remote';
+  document.getElementById('compilerFallback').checked = s.compilerFallback !== false;
   document.getElementById('hostCliPath').value = s.hostArduinoCliPath || '';
+  document.getElementById('gatewayPort').value = s.gatewayPort || 5030;
   await probeCli();
+  await refreshGateway();
+  setInterval(refreshGateway, 5000);
+}
+
+// ---------- section 2: CLI versions + cores ----------
+
+function setCliLine(id, label, info) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (info && info.found) {
+    el.innerHTML = '<span class="ok">' + label + ': found</span> — ' + info.path + ' (' + (info.version || 'version unknown') + ')';
+  } else if (info && info.path) {
+    el.innerHTML = '<span class="warn">' + label + ': not available</span> — ' + info.path;
+  } else {
+    el.innerHTML = '<span class="warn">' + label + ': not found</span>';
+  }
+}
+
+function setCoreStatus(elId, cores, baseId) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const hit = (cores || []).find((c) => {
+    const id = (c.id || c.name || '').toLowerCase();
+    return id === baseId.toLowerCase() || id.startsWith(baseId.toLowerCase() + '@');
+  });
+  if (hit) {
+    const v = hit.version || hit.installed_version || '';
+    el.innerHTML = '<span class="ok">Installed' + (v ? ' — version ' + v : '') + '</span>';
+  } else {
+    el.innerHTML = '<span class="warn">Not installed</span>';
+  }
 }
 
 async function probeCli() {
   const custom = document.getElementById('hostCliPath').value;
-  const info = await api.probeCli(custom);
-  const el = document.getElementById('cliStatus');
-  const hostTxt = info.host.found ? ('Host: ' + info.host.path + ' (' + info.host.version + ')') : 'Host: not found';
-  const builtinTxt = info.builtin.found ? ('Built-in: ' + info.builtin.path + ' (' + info.builtin.version + ')') : 'Built-in: not installed';
-  el.innerHTML = '<span class="' + (info.host.found || info.builtin.found ? 'ok' : 'warn') + '">' + hostTxt + ' | ' + builtinTxt + '</span>';
+  let info;
+  try {
+    info = await api.probeCli(custom);
+  } catch (e) {
+    ['cliHost', 'cliBuiltin', 'cliBundled', 'cliActive'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = 'probe failed: ' + (e.message || e);
+    });
+    return;
+  }
+  setCliLine('cliHost', 'Host', info.host);
+  setCliLine('cliBuiltin', 'Built-in', info.builtin);
+  setCliLine('cliBundled', 'Shipped', info.bundled);
+  const activeEl = document.getElementById('cliActive');
+  if (info.active && info.active.path) {
+    activeEl.innerHTML = '<span class="ok">Active (' + info.active.source + ')</span> — ' + info.active.path;
+  } else {
+    activeEl.innerHTML = '<span class="warn">Active: none</span> — Remote/Browser compiler selected, or no CLI installed yet (see Installer Pack below)';
+  }
+  setCoreStatus('core-arduino-avr', info.cores, 'arduino:avr');
+  setCoreStatus('core-rp2040-rp2040', info.cores, 'rp2040:rp2040');
+  setCoreStatus('core-esp32-esp32', info.cores, 'esp32:esp32');
+  setCoreStatus('core-STMicroelectronics-stm32', info.cores, 'STMicroelectronics:stm32');
 }
 
-async function saveAll() {
-  const next = {
-    backendMode: document.getElementById('backendMode').value,
-    remoteUrl: document.getElementById('remoteUrl').value.trim(),
-    compilerMode: document.getElementById('compilerMode').value,
-    hostArduinoCliPath: document.getElementById('hostCliPath').value.trim(),
-  };
-  await api.saveSettings(next);
-  log('Settings saved & applied (backend=' + next.backendMode + ', compiler=' + next.compilerMode + ').');
-  await probeCli();
-}
-
-async function installBuiltin() {
-  log('Downloading official arduino-cli...');
+async function installBuiltin(btn) {
+  setBtnBusy(btn, true);
+  log('Downloading pinned built-in arduino-cli…');
   try {
     const res = await api.installBuiltinCli();
     log('Installed built-in arduino-cli: ' + res.path + ' (' + res.version + ')');
-    await probeCli();
   } catch (e) {
     log('Error installing built-in arduino-cli: ' + (e.message || e));
+  } finally {
+    setBtnBusy(btn, false);
+    await probeCli();
   }
 }
 
-async function installCore(coreId) {
-  log('Installing core ' + coreId + ' (this may take a minute)...');
+async function installPack(btn) {
+  setBtnBusy(btn, true);
+  scrollToLog();
+  log('Installing compiler pack (CLI + AVR/RP2040/ESP32/STM32 cores) — this downloads several GB and can take several minutes…');
+  const off = (typeof api.onCompilerPackProgress === 'function')
+    ? api.onCompilerPackProgress((p) => {
+        if (p.step !== 'output') log('[' + p.step + '] ' + p.status + (p.message ? ' — ' + p.message : ''));
+      })
+    : null;
   try {
-    const out = await api.installCore(coreId);
-    log('Core ' + coreId + ' output:\n' + out.trim());
+    const res = await api.installCompilerPack();
+    log('Compiler pack ready: ' + res.cliPath + ' (cores: ' + res.cores.join(', ') + ').');
+    document.getElementById('compilerMode').value = 'builtin';
+    log('Compiler Mode set to Built-in — click Save & Apply Settings (bottom) to use it.');
   } catch (e) {
-    log('Core install error: ' + (e.message || e));
+    log('Compiler pack error: ' + (e.message || e));
+  } finally {
+    if (off) off();
+    setBtnBusy(btn, false);
+    await probeCli();
   }
 }
+
+async function installCore(coreId, btn) {
+  setBtnBusy(btn, true);
+  scrollToLog();
+  log('Installing/updating core ' + coreId + ' for the active CLI (this may take a minute)…');
+  try {
+    const out = await api.installCore(coreId);
+    log('Core ' + coreId + ' output:\n' + String(out).trim());
+  } catch (e) {
+    log('Core install error: ' + (e.message || e));
+  } finally {
+    setBtnBusy(btn, false);
+    await probeCli();
+  }
+}
+
+async function updateAllCores(btn) {
+  setBtnBusy(btn, true);
+  scrollToLog();
+  log('Updating all board cores (AVR, RP2040, ESP32, STM32) for the active CLI — can take several minutes…');
+  try {
+    const out = await api.updateAllCores();
+    log('Update-all-cores output:\n' + String(out).trim().slice(-3000));
+  } catch (e) {
+    log('Update-all-cores error: ' + (e.message || e));
+  } finally {
+    setBtnBusy(btn, false);
+    await probeCli();
+  }
+}
+
+// ---------- section 3: libraries ----------
 
 async function searchLibs() {
   const q = document.getElementById('libSearchInput').value.trim();
   if (!q) return;
-  log('Searching libraries for "' + q + '"...');
+  log('Searching libraries for "' + q + '"…');
   try {
     const data = await api.searchLibraries(q);
     const libs = (data.libraries || []).slice(0, 15);
@@ -203,10 +407,10 @@ async function loadInstalledLibs() {
 }
 
 async function installLib(name) {
-  log('Installing library "' + name + '"...');
+  log('Installing library "' + name + '"…');
   try {
     const out = await api.installLibrary(name);
-    log(out.trim() || ('Installed ' + name));
+    log(String(out).trim() || ('Installed ' + name));
     await loadInstalledLibs();
   } catch (e) {
     log('Install error: ' + (e.message || e));
@@ -214,14 +418,107 @@ async function installLib(name) {
 }
 
 async function uninstallLib(name) {
-  log('Uninstalling library "' + name + '"...');
+  log('Uninstalling library "' + name + '"…');
   try {
     const out = await api.uninstallLibrary(name);
-    log(out.trim() || ('Uninstalled ' + name));
+    log(String(out).trim() || ('Uninstalled ' + name));
     await loadInstalledLibs();
   } catch (e) {
     log('Uninstall error: ' + (e.message || e));
   }
+}
+
+// ---------- section 4: gateway ----------
+
+async function refreshGateway() {
+  const el = document.getElementById('gwStatus');
+  if (!el) return;
+  try {
+    const st = await api.getGatewayStatus();
+    el.innerHTML = st.running
+      ? '<span class="ok">Running on port ' + st.port + '</span>'
+      : '<span class="warn">Not running</span> (port ' + st.port + ')';
+  } catch (e) {
+    el.innerHTML = '<span class="err">Status check failed</span>';
+  }
+}
+
+async function gatewayAction(action) {
+  try {
+    if (action === 'start') { await api.startGateway(); log('Gateway start requested.'); }
+    else { await api.stopGateway(); log('Gateway stop requested.'); }
+  } catch (e) {
+    log('Gateway ' + action + ' error: ' + (e.message || e));
+  }
+  await refreshGateway();
+}
+
+// ---------- section 5: backup & data ----------
+
+async function exportSettings(btn) {
+  setBtnBusy(btn, true);
+  try {
+    const res = await api.exportSettings();
+    log(res.canceled ? 'Export cancelled.' : ('Settings exported to: ' + res.path));
+  } catch (e) {
+    log('Export settings error: ' + (e.message || e));
+  } finally { setBtnBusy(btn, false); }
+}
+
+async function importSettings(btn) {
+  setBtnBusy(btn, true);
+  try {
+    const res = await api.importSettings();
+    if (res.canceled) { log('Import cancelled.'); return; }
+    log('Settings imported from: ' + res.path + ' and applied.');
+    await init();
+  } catch (e) {
+    log('Import settings error: ' + (e.message || e));
+  } finally { setBtnBusy(btn, false); }
+}
+
+async function backupData(btn) {
+  setBtnBusy(btn, true);
+  scrollToLog();
+  log('Creating full app-data backup archive (includes downloaded CLI + cores — can be several GB)…');
+  try {
+    const res = await api.backupData();
+    if (res.canceled) { log('Backup cancelled.'); return; }
+    log('Backup written: ' + res.path + ' (' + (res.size / 1024 / 1024).toFixed(1) + ' MB)');
+  } catch (e) {
+    log('Backup error: ' + (e.message || e));
+  } finally { setBtnBusy(btn, false); }
+}
+
+async function resetSettings(btn) {
+  if (!confirm('Reset all settings to defaults (Online + Remote compiler)? Installed CLI/cores are kept.')) return;
+  setBtnBusy(btn, true);
+  try {
+    await api.resetSettings();
+    log('Settings reset to defaults and applied.');
+    await init();
+  } catch (e) {
+    log('Reset error: ' + (e.message || e));
+  } finally { setBtnBusy(btn, false); }
+}
+
+// ---------- apply ----------
+
+async function saveAll() {
+  const gwPort = parseInt(document.getElementById('gatewayPort').value, 10);
+  const next = {
+    connectionMode: document.getElementById('connectionMode').value,
+    remoteUrl: document.getElementById('remoteUrl').value.trim(),
+    compilerMode: document.getElementById('compilerMode').value,
+    compilerFallback: document.getElementById('compilerFallback').checked,
+    hostArduinoCliPath: document.getElementById('hostCliPath').value.trim(),
+    gatewayPort: Number.isFinite(gwPort) && gwPort > 0 ? gwPort : 5030,
+  };
+  await api.saveSettings(next);
+  log('Settings saved & applied (connection=' + next.connectionMode + ', compiler=' + next.compilerMode +
+      ', fallback=' + next.compilerFallback + ', gatewayPort=' + next.gatewayPort + ').');
+  await probeCli();
+  await refreshGateway();
 }
 
 init();

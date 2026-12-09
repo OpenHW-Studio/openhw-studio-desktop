@@ -14,7 +14,7 @@ TARGET_OS="${1:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
 RES_DIR="$ROOT_DIR/resources"
 
 rm -rf "$RES_DIR"
-mkdir -p "$RES_DIR/frontend" "$RES_DIR/backend" "$RES_DIR/gateway"
+mkdir -p "$RES_DIR/frontend" "$RES_DIR/backend" "$RES_DIR/gateway" "$RES_DIR/cli"
 
 if [ -n "$FRONTEND_DIST_DIR" ] && [ -d "$FRONTEND_DIST_DIR" ]; then
   echo "=== 1. Copying Prebuilt Frontend ($FRONTEND_DIST_DIR) ==="
@@ -24,10 +24,26 @@ else
   pushd "$FRONTEND_DIR" >/dev/null
   VITE_API_BASE_URL="/api" \
   VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
+  VITE_COMPILE_ASSET_BASE="${VITE_COMPILE_ASSET_BASE:-/compile-assets}" \
     NODE_OPTIONS="--max-old-space-size=4096" npm run build
   cp -a dist/. "$RES_DIR/frontend/"
   git checkout -- public/version.json 2>/dev/null || true
   popd >/dev/null
+fi
+
+# In-browser compiler assets: bundled into the app (compile-assets/) so
+# browser-mode compiles work offline instead of downloading the WASM
+# toolchain/packs/libraries from the Pages mirror at runtime. Native
+# board cores remain opt-in downloads (Settings "Compiler Pack").
+# Skipped when the frontend dist already carries them (release workflow
+# stages them in prepare_frontend) or SKIP_WASM_ASSETS=1.
+if [ "${SKIP_WASM_ASSETS:-0}" = "1" ]; then
+  echo "=== Skipping WASM assets (SKIP_WASM_ASSETS=1) ==="
+elif [ -f "$RES_DIR/frontend/compile-assets/manifests/fqbns.json" ]; then
+  echo "=== WASM assets already present in frontend dist — skipping ==="
+else
+  WASM_OUT_DIR="$RES_DIR/frontend/compile-assets" \
+    bash "$ROOT_DIR/scripts/stage-wasm-assets.sh" ${WASM_COMPILER_DIR:+"$WASM_COMPILER_DIR"}
 fi
 
 echo "=== 2. Staging Backend ($BACKEND_DIR) ==="
@@ -62,5 +78,11 @@ for f in os_ble_bridge.py virtual_ble_cli.py; do
 done
 popd >/dev/null
 
+echo "=== 4. Staging pinned arduino-cli binary (resources/cli) ==="
+# Ships the CLI binary itself (~tens of MB). Board cores are NOT staged:
+# they are several GB and installed on demand by the app ("Compiler Pack"
+# in Settings), into userData. See scripts/stage-cli.sh.
+bash "$ROOT_DIR/scripts/stage-cli.sh" "$TARGET_OS"
+
 echo "Staged resources in $RES_DIR:"
-du -sh "$RES_DIR/frontend" "$RES_DIR/backend" "$RES_DIR/gateway"
+du -sh "$RES_DIR/frontend" "$RES_DIR/backend" "$RES_DIR/gateway" "$RES_DIR/cli"
