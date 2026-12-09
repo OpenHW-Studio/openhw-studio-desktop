@@ -6,17 +6,70 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      branch:
+        description: 'Branch to build the release from (e.g. main)'
+        required: true
+        type: string
+        default: 'main'
       release_tag:
-        description: 'Tag to publish a GitHub Release for (e.g. v1.0.1). Leave empty to only build artifacts.'
+        description: 'Release version/tag to create and publish (e.g. v1.0.1). Leave empty to only build artifacts.'
         required: false
         type: string
+      release_description:
+        description: 'Release description shown at the top of the GitHub Release notes'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark this release as a pre-release'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  # Resolve the exact commit to build ONCE (chosen branch SHA), validate
+  # the requested tag before spending build time, and pass the SHA to
+  # every job so all installers + the tag point at the same commit even
+  # if the branch moves mid-run.
+  resolve:
+    name: Resolve branch, validate tag
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
+      - name: Validate release tag & resolve SHA
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if [ "$EVENT" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::release_tag must look like v1.0.1 (got: $TAG)"
+              exit 1
+            fi
+            if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "::error::Tag $TAG already exists — pick a new version"
+              exit 1
+            fi
+            echo "Will create tag $TAG after a successful build."
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   prepare_frontend:
     name: Build Frontend & Examples Bundle
+    needs: resolve
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,9 +90,10 @@ jobs:
           path: openhw-studio-examples
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # This repo, for scripts/stage-wasm-assets.sh (used below).
+      # This repo at the resolved SHA, for scripts/stage-wasm-assets.sh.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve.outputs.sha }}
           path: openhw-studio-desktop
 
       # In-browser compiler static assets (published Pages tree source).
@@ -88,7 +142,7 @@ jobs:
 
   build:
     name: Build (${{ matrix.name }})
-    needs: prepare_frontend
+    needs: [prepare_frontend, resolve]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -110,6 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve.outputs.sha }}
           path: openhw-studio-desktop
 
       - uses: actions/checkout@v4
@@ -171,13 +226,39 @@ jobs:
             openhw-studio-desktop/dist/*.AppImage
             openhw-studio-desktop/dist/*.dmg
 
+  # Create + push the annotated release tag at the exact built commit,
+  # only after all installers built successfully. (softprops would
+  # otherwise tag the default branch HEAD, not the chosen branch.)
+  tag_release:
+    name: Create release tag
+    needs: [build, resolve]
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+
+      - name: Create and push annotated tag
+        env:
+          TAG: ${{ inputs.release_tag }}
+          DESC: ${{ inputs.release_description }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898267+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "${DESC:-OpenHW Studio $TAG}" -m "Built from branch: $BRANCH"
+          git push origin "$TAG"
+          echo "Created and pushed tag $TAG at $(git rev-parse HEAD)"
+
   # Single publish job (the matrix jobs above must NOT each create the
   # release — they race). Runs only for a v* tag push, or a manual
   # dispatch that provided release_tag.
   release:
     name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: [build, tag_release, resolve]
+    if: ${{ always() && needs.build.result == 'success' && (needs.tag_release.result == 'success' || needs.tag_release.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -189,8 +270,10 @@ jobs:
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: OpenHW Studio ${{ inputs.release_tag || github.ref_name }}
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: OpenHW Studio ${{ needs.resolve.outputs.tag }}
+          body: ${{ inputs.release_description }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

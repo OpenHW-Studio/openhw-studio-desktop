@@ -90,6 +90,20 @@ packs via `WASM_INCLUDE_LIBRARIES=0`.
 - **Linux:** `.rpm`, `.deb`, `.AppImage`
 - **macOS:** `.dmg`
 
-Releases are published by the single `release` job — either push a
-`v*` tag, or run the workflow manually with the `release_tag` input.
-Manual runs without a tag build artifacts only (no Release entry).
+Releases are managed by the workflow's manual-run form
+(*Build & Release Desktop App → Run workflow*):
+
+- **branch** — branch to build from (default `main`). The workflow
+  resolves its commit SHA once and builds every installer, and later
+  tags, that exact commit.
+- **release_tag** — version/tag to create (e.g. `v1.0.1`, must not
+  already exist). Leave empty for an artifacts-only build.
+- **release_description** — text shown at the top of the GitHub
+  Release notes (auto-generated notes are appended below it).
+- **prerelease** — optionally mark the Release as a pre-release.
+
+Flow: validate version → build installers → create + push the
+annotated tag → publish the GitHub Release with all installers.
+Pushing a `v*` tag yourself still works (same build + publish, tag
+already exists). Manual runs without a version build artifacts only
+(no tag, no Release entry).
