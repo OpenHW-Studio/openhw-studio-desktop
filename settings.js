@@ -226,14 +226,28 @@ function hostContext(userDataDir, settings) {
   };
 }
 
-// Any usable CLI, managed copy first (predictable, app-owned), then host.
+// Any usable CLI for fallback/local-compiler purposes. Order matters:
+// a user-downloaded builtin was explicitly installed by the app, so it
+// wins; next the HOST cli (its ~/.arduino15 already has cores + library
+// indexes, so local fallback compiles/searches work immediately);
+// the shipped binary last (its app-owned cli-home starts empty —
+// first `lib search`/`core list` there downloads indexes and first
+// local compiles fail until the Compiler Pack installs cores).
+// The selected 'builtin' mode is unaffected (cliContextFor).
 function anyCliContext(userDataDir, settings, resourcesRoot) {
   const s = normalizeSettings(settings);
-  const b = builtinContext(userDataDir, resourcesRoot);
-  if (b.cliPath) return b;
+  const userBin = getBuiltinCliPath(userDataDir);
+  if (fs.existsSync(userBin)) {
+    return {
+      cliPath: userBin,
+      source: 'builtin',
+      homeDir: getCliHomeDir(userDataDir),
+      configFile: getCliConfigFile(userDataDir),
+    };
+  }
   const h = hostContext(userDataDir, s);
   if (h.cliPath) return h;
-  return b; // empty builtin context (correct home/config for a future install)
+  return builtinContext(userDataDir, resourcesRoot); // bundled shipped, or empty context
 }
 
 // Context for the *selected* compilerMode ('remote'/'browser' resolve to
@@ -325,13 +339,14 @@ async function installBuiltinArduinoCli(userDataDir) {
   return { ok: true, path: targetBin, version: ver };
 }
 
-async function runCliJson(cliPath, args, ctx) {
+async function runCliJson(cliPath, args, ctx, opts = {}) {
   if (!cliPath || !fs.existsSync(cliPath)) {
     throw new Error('arduino-cli is not available for the selected compiler mode');
   }
   const withFormat = args.includes('--format') ? args : [...args, '--format', 'json'];
   const { stdout } = await execFileAsync(cliPath, cliArgsWithContext(withFormat, ctx), {
     maxBuffer: 16 * 1024 * 1024,
+    timeout: opts.timeout || 60000,
     env: cliEnvWithContext(ctx),
   });
   const start = stdout.indexOf('{');
@@ -340,6 +355,19 @@ async function runCliJson(cliPath, args, ctx) {
     return JSON.parse(stdout.slice(start, end + 1));
   }
   return JSON.parse(stdout);
+}
+
+// Async `arduino-cli version` (never block the Electron main process
+// with sync exec — that's what made the app show "Not Responding"
+// whenever the Settings panel probed the CLI/cores).
+async function cliVersion(cliPath) {
+  if (!cliPath || !fs.existsSync(cliPath)) return '';
+  try {
+    const { stdout } = await execFileAsync(cliPath, ['version'], { timeout: 5000 });
+    return stdout.trim();
+  } catch {
+    return 'installed';
+  }
 }
 
 async function runCliText(cliPath, args, ctx) {
@@ -469,6 +497,7 @@ module.exports = {
   cliEnvWithContext,
   // cli execution / install
   arduinoCliDownloadUrl,
+  cliVersion,
   installBuiltinArduinoCli,
   runCliJson,
   runCliText,

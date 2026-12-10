@@ -25,6 +25,8 @@ else
   VITE_API_BASE_URL="/api" \
   VITE_PUBLIC_GATEWAY_URL="ws://127.0.0.1:5030/api/network-gateway" \
   VITE_COMPILE_ASSET_BASE="${VITE_COMPILE_ASSET_BASE:-/compile-assets}" \
+  VITE_DOCS_URL="${VITE_DOCS_URL:-https://openhw-studio.fossee.in/docs}" \
+  VITE_EXAMPLES_BASE_URL="${VITE_EXAMPLES_BASE_URL:-/api/examples}" \
     NODE_OPTIONS="--max-old-space-size=4096" npm run build
   cp -a dist/. "$RES_DIR/frontend/"
   git checkout -- public/version.json 2>/dev/null || true

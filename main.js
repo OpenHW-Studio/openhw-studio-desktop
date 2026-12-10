@@ -22,6 +22,7 @@ const {
   installBuiltinArduinoCli,
   installCompilerPack,
   ensureCliConfig,
+  cliVersion,
   runCliJson,
   runCliText,
   isCompileRoute,
@@ -88,43 +89,90 @@ function getFreePort(preferred) {
   });
 }
 
+let activeGatewayPort = null;
+
+function gatewayUiPort() {
+  return activeGatewayPort || (currentSettings && currentSettings.gatewayPort) || 5030;
+}
+
 function stopGateway() {
   if (gatewayProc) {
     try { gatewayProc.kill('SIGTERM'); } catch {}
     gatewayProc = null;
   }
+  activeGatewayPort = null;
 }
 
-function startGateway(resourcesRoot, port) {
-  if (gatewayProc) return;
-  const gwDir = path.join(resourcesRoot, 'gateway');
-  const binName = process.platform === 'win32' ? 'openhw-gw.exe' : 'openhw-gw';
-  const gwBin = path.join(gwDir, binName);
-  if (!fs.existsSync(gwBin)) {
-    console.warn('[Desktop] Gateway binary not found at:', gwBin);
-    return;
+// Async so callers (Start button) learn the outcome. The gateway binary
+// falls back to a free port when the configured one is busy and prints
+// e.g. "Dashboard GUI: http://127.0.0.1:5031/" — capture that as the
+// effective port instead of blindly assuming the configured port.
+async function startGateway(resourcesRoot, port) {
+  const configuredPort = port || (currentSettings && currentSettings.gatewayPort) || 5030;
+  if (gatewayProc) return { ok: true, alreadyRunning: true, port: gatewayUiPort() };
+  try {
+    const gwDir = path.join(resourcesRoot, 'gateway');
+    const binName = process.platform === 'win32' ? 'openhw-gw.exe' : 'openhw-gw';
+    const gwBin = path.join(gwDir, binName);
+    if (!fs.existsSync(gwBin)) {
+      return { ok: false, error: `Gateway binary not found at: ${gwBin}` };
+    }
+    const proc = spawn(gwBin, [], {
+      cwd: gwDir,
+      env: {
+        ...process.env,
+        GATEWAY_PORT: String(configuredPort),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    gatewayProc = proc;
+    let exited = false;
+    let outBuf = '';
+    const errTail = [];
+    proc.stdout.on('data', (d) => {
+      process.stdout.write(`[Gateway] ${d}`);
+      outBuf += d.toString();
+      const m = outBuf.match(/Dashboard GUI:\s*http:\/\/127\.0\.0\.1:(\d+)\//) || outBuf.match(/fallback port\s+(\d+)/i);
+      if (m) activeGatewayPort = parseInt(m[1], 10);
+    });
+    proc.stderr.on('data', (d) => {
+      process.stderr.write(`[Gateway] ${d}`);
+      errTail.push(d.toString().trim());
+      if (errTail.length > 5) errTail.shift();
+    });
+    proc.on('exit', (code) => {
+      exited = true;
+      console.log(`[Desktop] Gateway exited with code ${code}`);
+      if (gatewayProc === proc) gatewayProc = null;
+      activeGatewayPort = null;
+    });
+    // Give the binary a moment to bind (or fail) and report its port.
+    await new Promise((r) => setTimeout(r, 1200));
+    if (exited || gatewayProc !== proc) {
+      return { ok: false, error: `Gateway exited immediately${errTail.length ? ': ' + errTail.join(' | ') : ''}` };
+    }
+    return { ok: true, port: gatewayUiPort(), configuredPort, fallback: activeGatewayPort !== null && activeGatewayPort !== configuredPort };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
   }
-  gatewayProc = spawn(gwBin, [], {
-    cwd: gwDir,
-    env: {
-      ...process.env,
-      GATEWAY_PORT: String(port || 5030),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  gatewayProc.stdout.on('data', (d) => process.stdout.write(`[Gateway] ${d}`));
-  gatewayProc.stderr.on('data', (d) => process.stderr.write(`[Gateway] ${d}`));
-  gatewayProc.on('exit', (code) => {
-    console.log(`[Desktop] Gateway exited with code ${code}`);
-    gatewayProc = null;
-  });
 }
 
+// Resolves once the old process is actually gone. Respawning on the
+// same port without waiting caused EADDRINUSE crashes on every
+// settings save (new backend died, fallback compiler silently gone).
 function stopBackend() {
-  if (backendProc) {
-    try { backendProc.kill('SIGTERM'); } catch {}
-    backendProc = null;
-  }
+  if (!backendProc) return Promise.resolve();
+  const proc = backendProc;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    proc.once('exit', finish);
+    try { proc.kill('SIGTERM'); } catch {}
+    setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+      finish();
+    }, 2500);
+  });
 }
 
 // Effective CLI for the local backend: the selected compilerMode's CLI,
@@ -141,8 +189,8 @@ function localCliAvailableNow() {
   return Boolean(currentCliContext && currentCliContext.cliPath);
 }
 
-function startBackend(resourcesRoot, backendPort) {
-  stopBackend();
+async function startBackend(resourcesRoot, backendPort) {
+  await stopBackend();
   currentCliContext = resolveLocalCliContext();
   if (!needsLocalBackend(currentSettings, currentCliContext.cliPath)) {
     console.log('[Desktop] Online + remote compiler — skipping local backend process.');
@@ -267,6 +315,10 @@ function proxyToRemote(req, res, backendPort, body, state) {
       path: `${basePath}${reqUrl}`,
       method: req.method,
       headers,
+      // fossee.in's IPv6 path blackholes from some networks; Node's
+      // family-autoselect then fails the whole request (ETIMEDOUT with
+      // an empty message). IPv4 forced — verified working.
+      family: 4,
     },
     (proxyRes) => {
       responded = true;
@@ -287,7 +339,10 @@ function proxyToRemote(req, res, backendPort, body, state) {
     }
     if (!res.headersSent) {
       res.writeHead(502, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Remote backend unreachable', details: err.message }));
+      res.end(JSON.stringify({
+        error: 'Remote backend unreachable',
+        details: [err.code, err.message].filter(Boolean).join(': ') || 'network error',
+      }));
     }
   });
   if (body !== null) proxyReq.end(body);
@@ -406,8 +461,9 @@ function openSettingsWindow() {
     return;
   }
   settingsWindow = new BrowserWindow({
-    width: 920,
-    height: 760,
+    width: 1080,
+    height: 780,
+    minWidth: 880,
     title: 'OpenHW Studio — Settings',
     parent: mainWindow || undefined,
     webPreferences: {
@@ -455,7 +511,7 @@ function buildAppMenu() {
         { label: 'Gateway Panel...', accelerator: 'CmdOrCtrl+G', click: openGatewayWindow },
         {
           label: 'Open Gateway in Browser',
-          click: () => shell.openExternal(`http://127.0.0.1:${currentSettings.gatewayPort || 5030}/`),
+          click: () => shell.openExternal(`http://127.0.0.1:${gatewayUiPort()}/`),
         },
         { type: 'separator' },
         { role: 'quit' },
@@ -484,10 +540,10 @@ function registerIpc() {
   const getCli = () => getCliCtx().cliPath;
 
   ipcMain.handle('desktop:get-settings', () => currentSettings);
-  ipcMain.handle('desktop:save-settings', (_ev, next) => {
+  ipcMain.handle('desktop:save-settings', async (_ev, next) => {
     const prevGatewayPort = currentSettings && currentSettings.gatewayPort;
     currentSettings = saveSettings(userData, next);
-    startBackend(getResourcesRoot(), activeBackendPort);
+    await startBackend(getResourcesRoot(), activeBackendPort);
     const newGatewayPort = currentSettings.gatewayPort || 5030;
     if (prevGatewayPort && prevGatewayPort !== newGatewayPort) {
       stopGateway();
@@ -495,25 +551,18 @@ function registerIpc() {
     }
     return currentSettings;
   });
-  ipcMain.handle('desktop:probe-cli', (_ev, customPath) => {
-    const host = detectHostArduinoCli(customPath);
-    const verOf = (p) => {
-      if (!p || !fs.existsSync(p)) return '';
-      try { return execFileSync(p, ['version'], { encoding: 'utf8', timeout: 3000 }).trim(); }
-      catch { return 'installed'; }
-    };
+  // Fully async: `core list` can take seconds (index downloads) and must
+  // never block the main process — sync exec here froze every window
+  // ("Not Responding") each time Settings opened.
+  ipcMain.handle('desktop:probe-cli', async (_ev, customPath) => {
+    const hostDetected = detectHostArduinoCli(customPath);
     const builtinPath = getBuiltinCliPath(userData);
     const bundledPath = getBundledCliPath(getResourcesRoot());
     const ctx = getCliCtx();
     let cores = [];
     if (ctx.cliPath) {
       try {
-        const out = execFileSync(
-          ctx.cliPath,
-          cliArgsWithContext(['core', 'list', '--format', 'json'], ctx),
-          { encoding: 'utf8', timeout: 8000, env: cliEnvWithContext(ctx), maxBuffer: 4 * 1024 * 1024 }
-        );
-        const parsed = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
+        const parsed = await runCliJson(ctx.cliPath, ['core', 'list'], ctx, { timeout: 45000 });
         // arduino-cli 1.5.x: installed cores are under `platforms` with
         // {id, installed_version}; older shapes used `installed`/`cores`.
         cores = (parsed.installed || parsed.platforms || parsed.cores || []).map((c) => ({
@@ -522,10 +571,15 @@ function registerIpc() {
         }));
       } catch {}
     }
+    const [builtinVer, bundledVer, hostVer] = await Promise.all([
+      cliVersion(builtinPath),
+      cliVersion(bundledPath),
+      hostDetected.found ? cliVersion(hostDetected.path) : Promise.resolve(''),
+    ]);
     return {
-      host,
-      builtin: { found: fs.existsSync(builtinPath), path: builtinPath, version: verOf(builtinPath) },
-      bundled: { found: Boolean(bundledPath) && fs.existsSync(bundledPath), path: bundledPath, version: verOf(bundledPath) },
+      host: { ...hostDetected, version: hostVer || hostDetected.version },
+      builtin: { found: fs.existsSync(builtinPath), path: builtinPath, version: builtinVer },
+      bundled: { found: Boolean(bundledPath) && fs.existsSync(bundledPath), path: bundledPath, version: bundledVer },
       active: { path: ctx.cliPath, source: ctx.source },
       cores,
     };
@@ -537,7 +591,7 @@ function registerIpc() {
     });
     // CLI availability may have changed — refresh the local backend so
     // the new binary/context is what local compiles actually use.
-    startBackend(getResourcesRoot(), activeBackendPort);
+    await startBackend(getResourcesRoot(), activeBackendPort);
     return result;
   });
   ipcMain.handle('desktop:install-core', async (_ev, coreId) => {
@@ -590,7 +644,7 @@ function registerIpc() {
     const incoming = (parsed && parsed.settings) || parsed;
     const prevGatewayPort = currentSettings && currentSettings.gatewayPort;
     currentSettings = saveSettings(userData, incoming);
-    startBackend(getResourcesRoot(), activeBackendPort);
+    await startBackend(getResourcesRoot(), activeBackendPort);
     const newGatewayPort = currentSettings.gatewayPort || 5030;
     if (prevGatewayPort && prevGatewayPort !== newGatewayPort) {
       stopGateway();
@@ -615,10 +669,10 @@ function registerIpc() {
     });
     return { canceled: false, path: filePath, size: fs.statSync(filePath).size };
   });
-  ipcMain.handle('desktop:reset-settings', () => {
+  ipcMain.handle('desktop:reset-settings', async () => {
     const prevGatewayPort = currentSettings && currentSettings.gatewayPort;
     currentSettings = saveSettings(userData, { ...DEFAULT_SETTINGS });
-    startBackend(getResourcesRoot(), activeBackendPort);
+    await startBackend(getResourcesRoot(), activeBackendPort);
     const newGatewayPort = currentSettings.gatewayPort || 5030;
     if (prevGatewayPort && prevGatewayPort !== newGatewayPort) {
       stopGateway();
@@ -627,20 +681,23 @@ function registerIpc() {
     return currentSettings;
   });
   ipcMain.handle('desktop:open-data-folder', () => shell.openPath(userData));
-  ipcMain.handle('desktop:open-gateway-gui', () => shell.openExternal(`http://127.0.0.1:${currentSettings.gatewayPort || 5030}/`));
+  ipcMain.handle('desktop:open-gateway-gui', () => shell.openExternal(`http://127.0.0.1:${gatewayUiPort()}/`));
   ipcMain.handle('desktop:gateway-status', () => new Promise((resolve) => {
-    const port = currentSettings.gatewayPort || 5030;
+    const configuredPort = currentSettings.gatewayPort || 5030;
+    const port = gatewayProc ? gatewayUiPort() : configuredPort;
+    const fallback = Boolean(gatewayProc && activeGatewayPort && activeGatewayPort !== configuredPort);
+    const done = (running) => resolve({ running, port, configuredPort, fallback });
     const req = http.get(`http://127.0.0.1:${port}/api/status`, { timeout: 600 }, (res) => {
       res.resume();
-      resolve({ running: res.statusCode === 200, port });
+      // Our process on its effective port is authoritative; a 200 on the
+      // configured port with no live process of ours means a foreign
+      // gateway is occupying it (running=false, portBusy hints in UI).
+      done(res.statusCode === 200 && Boolean(gatewayProc));
     });
-    req.on('error', () => resolve({ running: Boolean(gatewayProc), port }));
-    req.on('timeout', () => { req.destroy(); resolve({ running: Boolean(gatewayProc), port }); });
+    req.on('error', () => done(Boolean(gatewayProc && activeGatewayPort)));
+    req.on('timeout', () => { req.destroy(); done(Boolean(gatewayProc && activeGatewayPort)); });
   }));
-  ipcMain.handle('desktop:gateway-start', () => {
-    startGateway(getResourcesRoot(), currentSettings.gatewayPort || 5030);
-    return { ok: true };
-  });
+  ipcMain.handle('desktop:gateway-start', () => startGateway(getResourcesRoot(), currentSettings.gatewayPort || 5030));
   ipcMain.handle('desktop:gateway-stop', () => {
     stopGateway();
     return { ok: true };
@@ -670,7 +727,7 @@ async function createWindow() {
   activeBackendPort = await getFreePort(5000);
 
   startGateway(resourcesRoot, currentSettings.gatewayPort || 5030);
-  startBackend(resourcesRoot, activeBackendPort);
+  await startBackend(resourcesRoot, activeBackendPort);
   if (backendProc) {
     const ready = await waitForLocalBackend(activeBackendPort);
     console.log(ready ? '[Desktop] Local backend ready' : '[Desktop] Local backend not ready yet (continuing)');
@@ -695,6 +752,18 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  // window.open(): external sites (docs/help links) go to the system
+  // browser; internal app pages (/bugs, /components-status, …) open in
+  // a normal in-app window. Without this, external links spawned a
+  // bare Electron window with Electron's default chrome.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url) && !url.startsWith(`http://127.0.0.1:${activeUiPort}`)) {
+      shell.openExternal(url).catch(() => {});
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${activeUiPort}/simulator`);

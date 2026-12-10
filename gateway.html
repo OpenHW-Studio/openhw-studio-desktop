@@ -5,58 +5,106 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>OpenHW Studio — Unified Gateway</title>
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; }
-  .left { display: flex; align-items: center; gap: 10px; }
-  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
-  .on { background: #14532d; color: #86efac; }
-  .off { background: #7f1d1d; color: #fca5a5; }
-  .btns { display: flex; gap: 8px; }
-  button { background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
-  button.primary { background: #2563eb; border-color: #3b82f6; }
-  button.danger { background: #991b1b; border-color: #dc2626; }
-  .frame-wrap { flex: 1; position: relative; display: flex; }
-  iframe { width: 100%; height: 100%; border: 0; background: #0f172a; }
-  .offline { margin: auto; text-align: center; color: #94a3b8; font-size: 14px; }
+  :root {
+    color-scheme: dark;
+    --bg: #1b1917;
+    --sidebar: #211e1b;
+    --border: #2f2b27;
+    --border-strong: #403a34;
+    --text: #ece6df;
+    --muted: #a79d93;
+    --faint: #72695f;
+    --accent: #9a6a3b;
+    --accent-hover: #ac7a46;
+    --danger: #d98a7a;
+    --danger-border: #6e3b33;
+    --ok: #8fbf7f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 12px 16px; background: var(--sidebar); border-bottom: 1px solid var(--border); flex: none;
+  }
+  .left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .title { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .badge.on .dot { background: var(--ok); }
+  .badge.off .dot { background: #c26a5c; }
+  .url { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btns { display: flex; gap: 8px; flex: none; }
+  button {
+    background: #2c2824; color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 7px; padding: 7px 13px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: #36312c; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff8ef; font-weight: 550; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { background: transparent; border-color: var(--danger-border); color: var(--danger); }
+  button.danger:hover { background: #38231f; }
+  .error {
+    display: none; padding: 9px 16px; font-size: 12.5px; color: var(--danger);
+    background: #2a1d1a; border-bottom: 1px solid var(--border); flex: none;
+  }
+  .frame-wrap { flex: 1; display: flex; min-height: 0; background: #141210; }
+  iframe { flex: 1; width: 100%; border: 0; background: #141210; }
+  .offline { margin: auto; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.7; padding: 20px; }
+  .offline strong { color: var(--text); font-weight: 600; }
 </style>
 </head>
 <body>
   <div class="bar">
     <div class="left">
-      <strong>OpenHW Unified Gateway</strong>
-      <span id="gwBadge" class="badge off">Checking...</span>
-      <span id="gwUrl" style="font-size:12px;color:#94a3b8"></span>
+      <span class="title">Unified Gateway</span>
+      <span id="gwBadge" class="badge"><span class="dot"></span><span id="gwBadgeText">Checking…</span></span>
+      <span id="gwUrl" class="url"></span>
     </div>
     <div class="btns">
-      <button class="primary" onclick="startGw()">Start Gateway</button>
-      <button class="danger" onclick="stopGw()">Stop Gateway</button>
-      <button onclick="reloadFrame()">Reload GUI</button>
-      <button onclick="window.openhwDesktop.openGatewayGui()">Open in Browser</button>
+      <button type="button" class="primary" onclick="startGw(this)">Start gateway</button>
+      <button type="button" class="danger" onclick="stopGw(this)">Stop</button>
+      <button type="button" onclick="reloadFrame()">Reload GUI</button>
+      <button type="button" onclick="window.openhwDesktop.openGatewayGui()">Open in browser</button>
     </div>
   </div>
+  <div id="gwError" class="error"></div>
   <div class="frame-wrap">
-    <iframe id="gwFrame" style="display:none"></iframe>
-    <div id="gwOffline" class="offline">Gateway is not running. Click <strong>Start Gateway</strong> above.</div>
+    <iframe id="gwFrame" title="Unified Gateway dashboard" style="display:none"></iframe>
+    <div id="gwOffline" class="offline">Gateway is not running.<br />Click <strong>Start gateway</strong> above.</div>
   </div>
 
 <script>
 const api = window.openhwDesktop;
 let currentLoadedUrl = '';
 
+function showError(msg) {
+  const el = document.getElementById('gwError');
+  if (!msg) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+
 async function refresh() {
   const st = await api.getGatewayStatus();
   const badge = document.getElementById('gwBadge');
+  const badgeText = document.getElementById('gwBadgeText');
   const urlEl = document.getElementById('gwUrl');
   const frame = document.getElementById('gwFrame');
   const offline = document.getElementById('gwOffline');
 
   const url = 'http://127.0.0.1:' + st.port + '/';
-  urlEl.textContent = url;
+  urlEl.textContent = url + (st.fallback ? '  (fallback — configured port ' + st.configuredPort + ' busy)' : '');
 
   if (st.running) {
     badge.className = 'badge on';
-    badge.textContent = 'Running (:' + st.port + ')';
+    badgeText.textContent = 'Running';
+    showError('');
     offline.style.display = 'none';
     frame.style.display = 'block';
     if (currentLoadedUrl !== url) {
@@ -65,21 +113,39 @@ async function refresh() {
     }
   } else {
     badge.className = 'badge off';
-    badge.textContent = 'Stopped';
+    badgeText.textContent = 'Stopped';
     frame.style.display = 'none';
     offline.style.display = 'block';
     currentLoadedUrl = '';
   }
 }
 
-async function startGw() {
-  await api.startGateway();
-  setTimeout(refresh, 700);
+async function startGw(btn) {
+  if (btn) btn.disabled = true;
+  showError('');
+  try {
+    const res = await api.startGateway();
+    if (res && res.ok === false) {
+      showError('Could not start gateway: ' + res.error);
+    }
+  } catch (e) {
+    showError('Could not start gateway: ' + (e.message || e));
+  } finally {
+    if (btn) btn.disabled = false;
+    setTimeout(refresh, 300);
+  }
 }
 
-async function stopGw() {
-  await api.stopGateway();
-  setTimeout(refresh, 400);
+async function stopGw(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await api.stopGateway();
+  } catch (e) {
+    showError('Could not stop gateway: ' + (e.message || e));
+  } finally {
+    if (btn) btn.disabled = false;
+    setTimeout(refresh, 300);
+  }
 }
 
 function reloadFrame() {
